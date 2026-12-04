@@ -1,0 +1,34 @@
+# Scripture Explorer
+
+Scripture Explorer is a Tauri 2 and React desktop Bible reader for macOS and Windows. It uses Lighthouse Media Center’s Bible catalog, SQLite format, reference aliases, and fuzzy verse search.
+
+## Run or build
+
+Install a current Node.js LTS, the stable Rust toolchain, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. On macOS, install the Xcode command line tools. On Windows, use the MSVC Rust toolchain, the Visual Studio C++ build tools, and WebView2.
+
+```sh
+npm ci
+npm run tauri dev
+npm run tauri build
+```
+
+Build on the target operating system. Tauri writes the macOS app and disk image or the Windows NSIS installer under `src-tauri/target/release/bundle/`.
+
+## Read, search, and take notes
+
+- Open **Translations** to download an edition, enable installed translations in the reader, or set a default. Refresh the list after changes in Lighthouse.
+- Choose a book and chapter in **Reader**. Search by **Reference**, including ranges such as `John 3:16–18`, or switch to **Verse text** to search words and phrases with accent and typo tolerance. Reference names and aliases depend on the selected translation.
+- Create a titled note in **Notes** and add text or passages. You can also save a selected passage from the reader into the current note. Drag the handles or use the arrow buttons to reorder notes and entries. Clicking a saved reference opens its passage in the original translation.
+- Use the language selector to switch between English and Hungarian. The app remembers your choice.
+
+Both desktop applications discover downloaded databases in `~/.verse-database` on macOS and `%USERPROFILE%\.verse-database` on Windows. The same SQLite files can be read offline by both. Scripture Explorer also reads compatible Lighthouse imports from the shared `imported` subfolder. It stores notes and translation preferences in its own Tauri app data directory.
+
+## Checks
+
+```sh
+npm run build
+npm test
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+To test a real catalog download into a temporary directory, run `cargo test --manifest-path src-tauri/Cargo.toml downloads_the_published_catalog -- --ignored` with internet access.

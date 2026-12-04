@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "Listen for translation download progress in the main window.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}
