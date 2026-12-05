@@ -1,0 +1,17 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug Scripture Explorer (Rust)",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/src-tauri/target/debug/scripture-explorer",
+      "windows": {
+        "program": "${workspaceFolder}/src-tauri/target/debug/scripture-explorer.exe"
+      },
+      "cwd": "${workspaceFolder}/src-tauri",
+      "sourceLanguages": ["rust"],
+      "preLaunchTask": "Scripture Explorer: Prepare Rust Debugging"
+    }
+  ]
+}

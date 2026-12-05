@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BookOpen, Languages, LibraryBig, NotebookPen } from 'lucide-react'
 import { isTauri } from '@tauri-apps/api/core'
 import { bible } from './bridge'
@@ -17,6 +17,9 @@ const sections = [
 
 type Section = (typeof sections)[number]['id']
 const noBooks: Book[] = []
+const commandKey = /^Mac/i.test(globalThis.navigator?.platform ?? '')
+  ? { modifier: 'metaKey', other: 'ctrlKey', shortcut: 'Meta+B' } as const
+  : { modifier: 'ctrlKey', other: 'metaKey', shortcut: 'Control+B' } as const
 
 function storedLocation(translation: string): Location | undefined {
   try {
@@ -41,13 +44,15 @@ export function App() {
 function DesktopApp({ language, setLanguage }: Pick<ReturnType<typeof useLanguage>, 'language' | 'setLanguage'>) {
   const { t } = useLanguage()
   const [section, setSection] = useState<Section>('reader')
+  const searchInput = useRef<HTMLInputElement>(null)
+  const focusSearchOnOpen = useRef(false)
   const [settings, setSettings] = useState<BibleSettings>()
   const [settingsError, setSettingsError] = useState(false)
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
   const version = useRef(0)
   const [requested, setRequested] = useState('')
-  const [position, setPosition] = useState<{ translation: string; location: Location }>()
+  const [position, setPosition] = useState<{ translation: string; location: Location; jump: number }>()
   const [bookList, setBookList] = useState<{ translation: string; books?: Book[] }>()
   const [notice, setNotice] = useState('')
   const noticeTimer = useRef<number | undefined>(undefined)
@@ -61,6 +66,27 @@ function DesktopApp({ language, setLanguage }: Pick<ReturnType<typeof useLanguag
   const currentBook = books.find(book => book.id === persisted?.book) ?? books[0]
   const location = currentBook ? persisted?.book === currentBook.id && persisted.chapter >= 1 && persisted.chapter <= currentBook.chapters
     ? persisted : { book: currentBook.id, chapter: 1 } : undefined
+
+  useEffect(() => {
+    function focusSearch(event: KeyboardEvent) {
+      if (!translation || event.defaultPrevented || event.isComposing || event.repeat || event.shiftKey
+        || event.altKey || !event[commandKey.modifier] || event[commandKey.other] || event.key.toLowerCase() !== 'b') return
+      event.preventDefault()
+      if (searchInput.current) searchInput.current.focus({ preventScroll: true })
+      else {
+        focusSearchOnOpen.current = true
+        setSection('reader')
+      }
+    }
+    window.addEventListener('keydown', focusSearch)
+    return () => window.removeEventListener('keydown', focusSearch)
+  }, [translation])
+
+  useLayoutEffect(() => {
+    if (!focusSearchOnOpen.current || !searchInput.current) return
+    focusSearchOnOpen.current = false
+    searchInput.current.focus({ preventScroll: true })
+  }, [section, translation])
 
   const refresh = useCallback(async () => {
     if (pending.current) return
@@ -119,9 +145,13 @@ function DesktopApp({ language, setLanguage }: Pick<ReturnType<typeof useLanguag
     }
   }
 
-  function goTo(next: Location, edition = translation) {
-    setPosition({ translation: edition, location: next })
+  function rememberLocation(next: Location, edition: string, jump: boolean) {
+    setPosition(current => ({ translation: edition, location: next, jump: (current?.jump ?? 0) + Number(jump) }))
     localStorage.setItem(`scripture-explorer-location/${edition}`, JSON.stringify(next))
+  }
+
+  function goTo(next: Location, edition = translation) {
+    rememberLocation(next, edition, true)
   }
 
   function createNote() {
@@ -166,6 +196,7 @@ function DesktopApp({ language, setLanguage }: Pick<ReturnType<typeof useLanguag
       </button>
       <nav className="main-navigation" aria-label={t('Sections')}>
         {sections.map(({ id, title, icon: Icon }) => <button key={id} type="button" aria-current={section === id ? 'page' : undefined}
+          aria-keyshortcuts={id === 'reader' && translation ? commandKey.shortcut : undefined}
           onClick={() => setSection(id)}><Icon size={18} strokeWidth={1.8} /><span>{t(title)}</span></button>)}
       </nav>
       {section === 'reader' && !!books.length && <section className="contents">
@@ -182,8 +213,9 @@ function DesktopApp({ language, setLanguage }: Pick<ReturnType<typeof useLanguag
     </aside>
     <div className={`workspace ${section === 'translations' ? '' : 'with-study'} ${section}-workspace`}>
       {section === 'reader' ? <>
-        <Reader enabled={enabled} translation={translation} changeTranslation={setRequested} books={books}
+        <Reader enabled={enabled} translation={translation} changeTranslation={setRequested} books={books} searchInput={searchInput}
           booksLoading={!!translation && bookList?.translation !== translation} location={location} navigate={goTo}
+          jump={position?.jump ?? 0} onLocationChange={next => rememberLocation(next, translation, false)}
           installed={!!settings?.databases.length} settingsLoading={!settings && !settingsError} settingsError={!settings && settingsError}
           openLibrary={() => setSection('translations')} addPassage={addPassage} notice={notice} />
         <StudySidebar compact notebook={notebook} selected={activeNote} chooseNote={setNoteId}

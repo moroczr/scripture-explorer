@@ -100,11 +100,11 @@ export function referenceSuggestions(reference: ReturnType<typeof lookupReferenc
   }))
 }
 
-type ChapterPosition = { book: Book; chapter: number }
+export type ChapterPosition = { book: Book; chapter: number }
 export type PassageVerse = ChapterPosition & Verse
 
-export function verseLabel({ book, chapter, verse }: ChapterPosition & Pick<Verse, 'verse'>) {
-  return `${book.name} ${chapter}:${verse}`
+export function verseLabel({ book, chapter, verse, endVerse }: ChapterPosition & Pick<Verse, 'verse'> & { endVerse?: number }) {
+  return `${book.name} ${chapter}:${verse}${endVerse === undefined ? '' : `–${endVerse}`}`
 }
 
 export function adjacentChapter(books: readonly Book[], position: ChapterPosition, direction: -1 | 1): ChapterPosition | undefined {

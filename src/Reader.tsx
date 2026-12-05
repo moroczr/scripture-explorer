@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState, type KeyboardEvent, type RefObject } from 'react'
 import { BookOpen, BookmarkPlus, ChevronLeft, ChevronRight, Download, LibraryBig } from 'lucide-react'
-import { bible } from './bridge'
 import { useLanguage } from './i18n'
 import type { BibleEdition, Book, Location, ScriptureItem, Verse } from './model'
-import { adjacentChapter } from './scripture'
+import { adjacentChapter, verseLabel } from './scripture'
 import { SearchBox } from './SearchBox'
+import { useChapterPages, type Chapter } from './useChapterPages'
 
-type Chapter = { key: string; verses?: Verse[] }
+type VerseSelection = Location & { verse: number; anchor: number }
 
 export function TranslationPicker({ enabled, translation, onChange }: {
   enabled: BibleEdition[]
@@ -23,15 +23,18 @@ export function TranslationPicker({ enabled, translation, onChange }: {
   </label>
 }
 
-export function Reader({ enabled, translation, changeTranslation, books, booksLoading, location, navigate,
+export function Reader({ enabled, translation, changeTranslation, books, booksLoading, searchInput, location, navigate, jump, onLocationChange,
   installed, settingsLoading, settingsError, openLibrary, addPassage, notice }: {
   enabled: BibleEdition[]
   translation: string
   changeTranslation: (id: string) => void
   books: Book[]
   booksLoading: boolean
+  searchInput: RefObject<HTMLInputElement | null>
   location?: Location
   navigate: (location: Location) => void
+  jump: number
+  onLocationChange: (location: Location) => void
   installed: boolean
   settingsLoading: boolean
   settingsError: boolean
@@ -40,44 +43,66 @@ export function Reader({ enabled, translation, changeTranslation, books, booksLo
   notice: string
 }) {
   const { t } = useLanguage()
-  const [chapterResult, setChapter] = useState<Chapter>()
-  const viewport = useRef<HTMLDivElement>(null)
-  const book = books.find(entry => entry.id === location?.book)
+  const [selection, setSelection] = useState<{ translation: string; jump: number; range?: VerseSelection }>({ translation, jump })
+  const { range } = selection
+  const { book, pages, viewport, end, syncChapter, retryChapter } = useChapterPages({
+    translation, books, location, jump, onChapterChange: onLocationChange,
+  })
+  if (selection.translation !== translation || selection.jump !== jump || (!range && location?.verse !== undefined)) {
+    setSelection({
+      translation,
+      jump,
+      range: location?.verse === undefined ? undefined : { ...location, verse: location.verse, anchor: location.verse },
+    })
+  }
+
+  const clearSelection = useCallback(() => {
+    setSelection(current => ({ ...current, range: undefined }))
+    if (location?.verse !== undefined) onLocationChange({ book: location.book, chapter: location.chapter })
+  }, [location, onLocationChange])
+
+  useEffect(() => {
+    if (!range) return
+    function handleOutsideClick(event: MouseEvent) {
+      if (event.target instanceof Element && !event.target.closest('.verse-list [data-verse], .save-passage')) {
+        clearSelection()
+      }
+    }
+    // Let navigation triggered by the same click select a new passage after clearing the old one.
+    document.addEventListener('click', handleOutsideClick, true)
+    return () => document.removeEventListener('click', handleOutsideClick, true)
+  }, [range, clearSelection])
+
   const chapter = location?.chapter ?? 1
-  const key = book ? `${translation}/${book.id}/${chapter}` : ''
-  const result = chapterResult?.key === key ? chapterResult : undefined
-  const verses = result?.verses
-  const first = location?.verse
-  const last = location?.endVerse ?? first
   const previous = book ? adjacentChapter(books, { book, chapter }, -1) : undefined
   const next = book ? adjacentChapter(books, { book, chapter }, 1) : undefined
-  const selected = first === undefined ? [] : verses?.filter(row => row.verse >= first && row.verse <= (last ?? first)) ?? []
+  const selectedPage = range && pages.find(page => page.book.id === range.book && page.chapter === range.chapter)
+  const selectionLabel = range && selectedPage?.status === 'ready'
+    && selectedPage.verses.some(row => row.verse >= range.verse && row.verse <= (range.endVerse ?? range.verse))
+    ? verseLabel({ ...selectedPage, verse: range.verse, endVerse: range.endVerse }) : undefined
   const edition = enabled.find(value => value.id === translation)
 
-  useEffect(() => {
-    if (!key || !book) return
-    let current = true
-    void bible.verses(translation, book.id, chapter)
-      .then(verses => { if (current) setChapter({ key, verses }) })
-      .catch(() => { if (current) setChapter({ key }) })
-    return () => { current = false }
-  }, [book, chapter, key, translation])
+  function selectVerse(page: Chapter, verse: number, extend: boolean, start = verse) {
+    const sameChapter = range?.book === page.book.id && range.chapter === page.chapter
+    const anchor = extend ? (sameChapter ? range.anchor : start) : verse
+    const next = {
+      book: page.book.id,
+      chapter: page.chapter,
+      verse: Math.min(anchor, verse),
+      endVerse: anchor === verse ? undefined : Math.max(anchor, verse),
+    }
+    setSelection({ translation, jump, range: { ...next, anchor } })
+    onLocationChange(next)
+  }
 
-  useEffect(() => {
-    if (!result?.verses || !viewport.current) return
-    const row = first === undefined ? null : viewport.current.querySelector<HTMLElement>(`[data-verse="${first}"]`)
-    if (row) row.scrollIntoView({ block: 'center' })
-    else viewport.current.scrollTop = 0
-  }, [result, first])
-
-  function save(verse: number, endVerse?: number) {
-    if (!book || !verses) return
-    const excerpt = verses.filter(row => row.verse >= verse && row.verse <= (endVerse ?? verse))
+  function save(page: Chapter, verse: number, endVerse?: number) {
+    if (page.status !== 'ready') return
+    const excerpt = page.verses.filter(row => row.verse >= verse && row.verse <= (endVerse ?? verse))
       .map(row => row.text).join('\n')
     addPassage({
       kind: 'scripture',
-      reference: { translation, book: book.id, chapter, verse, endVerse },
-      label: `${book.name} ${chapter}:${verse}${endVerse === undefined ? '' : `–${endVerse}`}`,
+      reference: { translation, book: page.book.id, chapter: page.chapter, verse, endVerse },
+      label: verseLabel({ ...page, verse, endVerse }),
       excerpt,
     })
   }
@@ -86,7 +111,7 @@ export function Reader({ enabled, translation, changeTranslation, books, booksLo
     <div className="reader-toolbar">
       <div className="reader-search">
         {!!translation
-          ? <SearchBox key={translation} books={books} translation={translation} onSelect={navigate} />
+          ? <SearchBox key={translation} books={books} translation={translation} onSelect={navigate} inputRef={searchInput} />
           : <h1 className="toolbar-title">{t('Reader')}</h1>}
       </div>
       <TranslationPicker enabled={enabled} translation={translation} onChange={changeTranslation} />
@@ -106,8 +131,13 @@ export function Reader({ enabled, translation, changeTranslation, books, booksLo
         </select>
       </div>
       <div className="chapter-actions">
-        <button type="button" className="button save-passage" disabled={!selected.length || first === undefined}
-          onClick={() => { if (first !== undefined) save(first, location?.endVerse) }}>
+        <button type="button" className="button save-passage" disabled={!selectionLabel}
+          title={selectionLabel ? t('Add {reference} to a note', { reference: selectionLabel }) : undefined}
+          onClick={() => {
+            if (!selectedPage || !range) return
+            save(selectedPage, range.verse, range.endVerse)
+            clearSelection()
+          }}>
           <BookmarkPlus size={16} /><span>{t('Add to note')}</span>
         </button>
         <div className="chapter-arrows">
@@ -118,7 +148,7 @@ export function Reader({ enabled, translation, changeTranslation, books, booksLo
         </div>
       </div>
     </div>}
-    <div className="reading-viewport" ref={viewport}>
+    <div className={book ? 'reading-viewport paged-reader' : 'reading-viewport'} ref={viewport} onScroll={syncChapter}>
       {settingsLoading ? <p className="panel-status" role="status">{t('Loading translations…')}</p>
         : settingsError ? <p className="panel-status" role="alert">{t('Could not load translations.')}</p>
           : !translation ? <div className="empty-state">
@@ -128,31 +158,71 @@ export function Reader({ enabled, translation, changeTranslation, books, booksLo
             <button type="button" className="button primary" onClick={openLibrary}><Download size={17} />{t('Manage translations')}</button>
           </div> : booksLoading ? <p className="panel-status" role="status">{t('Loading books…')}</p>
             : !book ? <p className="panel-status" role="alert">{t('Could not load the books in this translation.')}</p>
-              : <article className="chapter">
-                <header className="chapter-heading">
-                  {edition && <p>{edition.name}</p>}
-                  <h1>{book.name} <span>{chapter}</span></h1>
-                  <div className="chapter-rule" />
-                </header>
-                {!result ? <p className="panel-status" role="status">{t('Loading chapter…')}</p>
-                  : !verses ? <p className="panel-status" role="alert">{t('Could not load this chapter.')}</p>
-                    : !verses.length ? <p className="panel-status">{t('No verses are available in this chapter.')}</p>
-                      : <ol className="verse-list">
-                        {verses.map(verse => {
-                          const active = first !== undefined && verse.verse >= first && verse.verse <= (last ?? first)
-                          const reference = `${book.name} ${chapter}:${verse.verse}`
-                          return <li key={verse.verse} data-verse={verse.verse} className={active ? 'highlighted' : undefined}>
-                            <button type="button" className="verse-row" aria-pressed={active} aria-label={`${reference} ${verse.text}`}
-                              onClick={() => navigate({ book: book.id, chapter, verse: verse.verse })}>
-                              <span className="verse-number">{verse.verse}</span><span className="verse-text">{verse.text}</span>
-                            </button>
-                            <button type="button" className="icon-button verse-save" aria-label={t('Add {reference} to a note', { reference })}
-                              title={t('Add to note')} onClick={() => save(verse.verse)}><BookmarkPlus size={17} /></button>
-                          </li>
-                        })}
-                      </ol>}
-              </article>}
+              : <>
+                {pages.map(page => <ChapterPage key={`${translation}/${page.book.id}/${page.chapter}`} page={page}
+                  edition={edition?.name} selection={page === selectedPage ? range : undefined}
+                  select={(verse, extend, start) => selectVerse(page, verse, extend, start)}
+                  save={(verse, endVerse) => save(page, verse, endVerse)} retry={retryChapter} />)}
+                <div className="chapter-end" ref={end} aria-hidden="true" />
+              </>}
     </div>
     {notice && <div className="toast" role="status">{notice}</div>}
   </section>
+}
+
+function ChapterPage({ page, edition, selection, select, save, retry }: {
+  page: Chapter
+  edition?: string
+  selection?: VerseSelection
+  select: (verse: number, extend: boolean, start?: number) => void
+  save: (verse: number, endVerse?: number) => void
+  retry: () => void
+}) {
+  const { t } = useLanguage()
+  const firstChapter = page.chapter === 1
+  const chapterLabel = t('Chapter {number}', { number: page.chapter })
+
+  function extendWithArrow(event: KeyboardEvent<HTMLButtonElement>, verses: Verse[], index: number) {
+    if (!event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+    const next = verses[index + (event.key === 'ArrowUp' ? -1 : 1)]
+    if (!next) return
+    event.preventDefault()
+    select(next.verse, true, verses[index].verse)
+    event.currentTarget.closest('ol')?.querySelector<HTMLButtonElement>(`[data-verse="${next.verse}"] .verse-row`)?.focus()
+  }
+
+  return <article className="chapter">
+    <header className="chapter-heading">
+      {edition && <p>{edition}</p>}
+      <h1 aria-label={firstChapter ? undefined : `${page.book.name} ${chapterLabel}`}>
+        {firstChapter && `${page.book.name} `}
+        <span>{chapterLabel}</span>
+      </h1>
+      <div className="chapter-rule" />
+    </header>
+    {page.status === 'ready' ? page.verses.length ? <ol className="verse-list">
+      {page.verses.map((verse, index) => {
+        const active = !!selection && verse.verse >= selection.verse && verse.verse <= (selection.endVerse ?? selection.verse)
+        const reference = verseLabel({ ...page, verse: verse.verse })
+        const saveVerse = active ? selection.verse : verse.verse
+        const saveEndVerse = active ? selection.endVerse : undefined
+        const saveLabel = t('Add {reference} to a note', {
+          reference: active ? verseLabel({ ...page, verse: saveVerse, endVerse: saveEndVerse }) : reference,
+        })
+        return <li key={verse.verse} data-verse={verse.verse} className={active ? 'highlighted' : undefined}>
+          <button type="button" className="verse-row" aria-pressed={active} aria-label={`${reference} ${verse.text}`}
+            onClick={event => select(verse.verse, event.shiftKey)} onKeyDown={event => extendWithArrow(event, page.verses, index)}>
+            <span className="verse-number">{verse.verse}</span><span className="verse-text">{verse.text}</span>
+          </button>
+          <button type="button" className="icon-button verse-save" aria-label={saveLabel}
+            title={saveLabel} onClick={() => save(saveVerse, saveEndVerse)}><BookmarkPlus size={17} /></button>
+        </li>
+      })}
+    </ol> : <p className="panel-status">{t('No verses are available in this chapter.')}</p>
+      : page.status === 'error' ? <div className="panel-status chapter-error">
+        <p role="alert">{t('Could not load this chapter.')}</p>
+        <button type="button" className="button" onClick={retry}>{t('Retry')}</button>
+      </div> : <p className="panel-status" role="status">{t('Loading chapter…')}</p>}
+  </article>
 }

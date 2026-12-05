@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
 import { ArrowDownRight, Search, X } from 'lucide-react'
 import { bible } from './bridge'
 import { useLanguage } from './i18n'
@@ -8,18 +8,25 @@ import { canSearchVerseText } from './verseSearch'
 
 type Option = { id: string; label: string; excerpt?: string; location?: Location; input?: string }
 type Result<T> = { key: string; values: T[] | null }
+const searchModes = [
+  { id: 'reference', label: 'Reference', shortcut: '@' },
+  { id: 'text', label: 'Verse text', shortcut: '/' },
+] as const
+type SearchMode = (typeof searchModes)[number]['id']
 
-export function SearchBox({ books, translation, onSelect, allowChapter = true, autoFocus = false }: {
+export function SearchBox({ books, translation, onSelect, inputRef: externalInput, allowChapter = true, autoFocus = false }: {
   books: Book[]
   translation: string
   onSelect: (location: Location) => void
+  inputRef?: RefObject<HTMLInputElement | null>
   allowChapter?: boolean
   autoFocus?: boolean
 }) {
   const { t } = useLanguage()
   const id = useId()
-  const inputRef = useRef<HTMLInputElement>(null)
-  const [mode, setMode] = useState<'reference' | 'text'>('reference')
+  const localInput = useRef<HTMLInputElement>(null)
+  const inputRef = externalInput ?? localInput
+  const [mode, setMode] = useState<SearchMode>('reference')
   const [query, setQuery] = useState('')
   const [expanded, setExpanded] = useState(false)
   const [active, setActive] = useState(-1)
@@ -114,6 +121,26 @@ export function SearchBox({ books, translation, onSelect, allowChapter = true, a
     setActive(-1)
   }
 
+  function changeMode(next: SearchMode, value = query) {
+    setMode(next)
+    changeQuery(value)
+    inputRef.current?.focus({ preventScroll: true })
+  }
+
+  function applyModeShortcut(character: string | null) {
+    const next = searchModes.find(item => item.shortcut === character)
+    if (!next) return false
+    changeMode(next.id, '')
+    return true
+  }
+
+  function editQuery(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.nativeEvent as InputEvent
+    // Text input can arrive without a keydown, such as from a virtual keyboard.
+    if (input.inputType === 'insertText' && !input.isComposing && applyModeShortcut(input.data)) return
+    changeQuery(event.target.value)
+  }
+
   function choose(option: Option) {
     if (option.location) {
       setQuery('')
@@ -137,6 +164,11 @@ export function SearchBox({ books, translation, onSelect, allowChapter = true, a
   }
 
   function handleKeys(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return
+    if (!event.metaKey && (!event.ctrlKey || event.getModifierState('AltGraph')) && applyModeShortcut(event.key)) {
+      event.preventDefault()
+      return
+    }
     if (event.key === 'Escape') {
       setActive(-1)
       setExpanded(false)
@@ -164,9 +196,9 @@ export function SearchBox({ books, translation, onSelect, allowChapter = true, a
       }
     }}>
     <div className="search-modes" role="group" aria-label={t('Search mode')}>
-      {(['reference', 'text'] as const).map(value => <button key={value} type="button" aria-pressed={mode === value}
-        onClick={() => { setMode(value); setActive(-1); setExpanded(true); inputRef.current?.focus() }}>
-        {t(value === 'reference' ? 'Reference' : 'Verse text')}
+      {searchModes.map(item => <button key={item.id} type="button" aria-pressed={mode === item.id}
+        aria-keyshortcuts={item.shortcut} onClick={() => changeMode(item.id)}>
+        {t(item.label)} <kbd aria-hidden="true">{item.shortcut}</kbd>
       </button>)}
     </div>
     <div className="search-field">
@@ -175,7 +207,7 @@ export function SearchBox({ books, translation, onSelect, allowChapter = true, a
         aria-label={t(mode === 'reference' ? 'Reference' : 'Verse text')}
         role="combobox" aria-expanded={showResults} aria-controls={showResults ? id : undefined}
         aria-activedescendant={showResults && options[active] ? `${id}-option-${active}` : undefined}
-        autoComplete="off" spellCheck={false} value={query} onChange={event => changeQuery(event.target.value)}
+        autoComplete="off" spellCheck={false} value={query} onChange={editQuery}
         onFocus={() => setExpanded(true)} onKeyDown={handleKeys}
         placeholder={t(mode === 'reference' ? 'Find a reference, e.g. John 3:16' : 'Search for words or a phrase')} />
       {query && <button className="icon-button" type="button" aria-label={t('Clear search')}

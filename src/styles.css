@@ -219,6 +219,7 @@ code { font-size: .88em; }
   font-weight: 780;
 }
 .search-modes button[aria-pressed="true"] { color: var(--forest); background: var(--paper); box-shadow: 0 1px 3px #211a1515; }
+.search-modes kbd { margin-inline-start: 4px; color: var(--muted); font: inherit; }
 .search-field, .filter-field {
   min-width: 0;
   position: relative;
@@ -312,7 +313,17 @@ code { font-size: .88em; }
 .save-passage { min-height: 31px; }
 
 .reading-viewport { min-height: 0; flex: 1; overflow: auto; scrollbar-gutter: stable; }
-.chapter { width: min(640px, 100%); margin: 0 auto; padding: 43px 32px 55px; }
+.paged-reader { position: relative; background: var(--soft); padding: 12px 12px 0; }
+.chapter {
+  width: min(840px, 100%);
+  margin: 0 auto 12px;
+  padding: 43px clamp(28px, 8%, 76px) 55px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.chapter-end { height: 1px; }
+.chapter-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .chapter-heading { text-align: center; padding-bottom: 22px; }
 .chapter-heading p { color: #536b57; font-size: 12px; font-weight: 760; }
 .chapter-heading h1 {
@@ -321,7 +332,13 @@ code { font-size: .88em; }
   line-height: 1.08;
   letter-spacing: -.033em;
 }
-.chapter-heading h1 span { color: #758267; white-space: nowrap; }
+.chapter-heading h1 span {
+  display: block;
+  margin-top: 8px;
+  color: #536b57;
+  font-size: clamp(20px, 2vw, 26px);
+  letter-spacing: normal;
+}
 .chapter-rule { width: 42px; height: 2px; margin: auto; background: #b4a779; border-radius: 2px; }
 
 .verse-list li {
@@ -614,7 +631,7 @@ code { font-size: .88em; }
   .workspace.notes-workspace { grid-template-columns: minmax(0, 1fr) 175px; }
   .study-heading h2 { font-size: 16px; }
   .study-heading .panel-icon { display: none; }
-  .chapter { padding: 31px 18px 35px; }
+  .chapter { padding-block: 31px 35px; }
   .note-sort { gap: 0; }
   .note-sort .icon-button { width: 18px; }
 }

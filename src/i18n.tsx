@@ -10,7 +10,7 @@ const hungarian = {
   'Books': 'Könyvek',
   'Choose a book': 'Válassz könyvet',
   'Chapter': 'Fejezet',
-  'Chapter {number}': '{number}. fejezet',
+  'Chapter {number}': '{number}. Fejezet',
   'Previous chapter': 'Előző fejezet',
   'Next chapter': 'Következő fejezet',
   'Reference': 'Hivatkozás',

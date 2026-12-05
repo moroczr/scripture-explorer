@@ -14,11 +14,22 @@ npm run tauri build
 
 Build on the target operating system. Tauri writes the macOS app and disk image or the Windows NSIS installer under `src-tauri/target/release/bundle/`.
 
+### VS Code
+
+Open the project folder in VS Code and run `npm ci` once after installing the prerequisites.
+
+- **Run the desktop app** using **Terminal → Run Task… → Scripture Explorer: Run**.
+- **Debug Rust** by installing the recommended CodeLLDB extension, selecting **Debug Scripture Explorer (Rust)** in **Run and Debug**, and pressing **F5**. The launch builds the debug binary and starts Vite.
+- **Build a release** using **Terminal → Run Build Task…**. This runs the default **Scripture Explorer: Build Release** task.
+
+Run and Debug both use port 1421. When switching between them, use **Terminal → Terminate Task…** to stop the active **Run** or **Start Vite** task.
+
 ## Read, search, and take notes
 
 - Open **Translations** to download an edition, enable installed translations in the reader, or set a default. Refresh the list after changes in Lighthouse.
 - Choose a book and chapter in **Reader**. Search by **Reference**, including ranges such as `John 3:16–18`, or switch to **Verse text** to search words and phrases with accent and typo tolerance. Reference names and aliases depend on the selected translation.
-- Create a titled note in **Notes** and add text or passages. You can also save a selected passage from the reader into the current note. Drag the handles or use the arrow buttons to reorder notes and entries. Clicking a saved reference opens its passage in the original translation.
+- Press **⌘B** on macOS or **Ctrl+B** on Windows to focus the reader search. In the search field, type `@` to start a fresh reference search or `/` to start a fresh verse-text search.
+- Create a titled note in **Notes** and add text or passages. In the reader, click one verse and Shift-click another in the same chapter to select the full range. You can also extend the range with Shift+↑ or Shift+↓. Choose **Add to note** to save it as one reference. Drag the handles or use the arrow buttons to reorder notes and entries. Clicking a saved reference opens its passage in the original translation.
 - Use the language selector to switch between English and Hungarian. The app remembers your choice.
 
 Both desktop applications discover downloaded databases in `~/.verse-database` on macOS and `%USERPROFILE%\.verse-database` on Windows. The same SQLite files can be read offline by both. Scripture Explorer also reads compatible Lighthouse imports from the shared `imported` subfolder. It stores notes and translation preferences in its own Tauri app data directory.
