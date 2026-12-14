@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { BookOpen, Languages, LibraryBig, NotebookPen } from 'lucide-react'
+import { BookOpen, Languages, LibraryBig, NotebookPen, Settings as SettingsIcon } from 'lucide-react'
 import { isTauri } from '@tauri-apps/api/core'
 import { bible } from './bridge'
 import { useLanguage } from './i18n'
 import type { BibleSettings, Book, Location, ScriptureItem, ScriptureReference } from './model'
 import { Notebook, StudySidebar } from './Notebook'
 import { Reader } from './Reader'
+import { Settings, useTheme } from './Settings'
 import { Translations } from './Translations'
 import { useNotes } from './useNotes'
 
@@ -13,6 +14,7 @@ const sections = [
   { id: 'reader', title: 'Reader', icon: BookOpen },
   { id: 'notes', title: 'Notes', icon: NotebookPen },
   { id: 'translations', title: 'Translations', icon: LibraryBig },
+  { id: 'settings', title: 'Settings', icon: SettingsIcon },
 ] as const
 
 type Section = (typeof sections)[number]['id']
@@ -43,6 +45,7 @@ export function App() {
 
 function DesktopApp({ language, setLanguage }: Pick<ReturnType<typeof useLanguage>, 'language' | 'setLanguage'>) {
   const { t } = useLanguage()
+  const { theme, setTheme } = useTheme()
   const [section, setSection] = useState<Section>('reader')
   const searchInput = useRef<HTMLInputElement>(null)
   const focusSearchOnOpen = useRef(false)
@@ -211,7 +214,7 @@ function DesktopApp({ language, setLanguage }: Pick<ReturnType<typeof useLanguag
         <option value="en">English</option><option value="hu">Magyar</option>
       </select></label>
     </aside>
-    <div className={`workspace ${section === 'translations' ? '' : 'with-study'} ${section}-workspace`}>
+    <div className={`workspace ${section === 'reader' || section === 'notes' ? 'with-study ' : ''}${section}-workspace`}>
       {section === 'reader' ? <>
         <Reader enabled={enabled} translation={translation} changeTranslation={setRequested} books={books} searchInput={searchInput}
           booksLoading={!!translation && bookList?.translation !== translation} location={location} navigate={goTo}
@@ -227,7 +230,9 @@ function DesktopApp({ language, setLanguage }: Pick<ReturnType<typeof useLanguag
         <StudySidebar notebook={notebook} selected={activeNote} chooseNote={setNoteId} createNote={createNote}
           openNotes={() => setSection('notes')} />
         {notice && <div className="toast notes-toast" role="status">{notice}</div>}
-      </> : <Translations settings={settings} refresh={refresh} runAction={runAction} busy={busy} error={settingsError} />}
+      </> : section === 'translations'
+        ? <Translations settings={settings} refresh={refresh} runAction={runAction} busy={busy} error={settingsError} />
+        : <Settings theme={theme} setTheme={setTheme} />}
     </div>
   </main>
 }
