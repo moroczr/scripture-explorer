@@ -1,0 +1,157 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      APPLE_CERTIFICATE:
+        required: true
+      APPLE_CERTIFICATE_PASSWORD:
+        required: true
+      APPLE_ID:
+        required: true
+      APPLE_PASSWORD:
+        required: true
+    inputs:
+      release:
+        type: boolean
+        default: false
+      release_version:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows
+            runner: windows-2025
+          - platform: macOS
+            runner: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Configure the release version
+        if: inputs.release
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          if [[ ! "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected a desktop release version in major.minor.patch format"
+            exit 1
+          fi
+          printf 'TAURI_RELEASE_VERSION_CONFIG={"version":"%s"}\n' "$RELEASE_VERSION" >> "$GITHUB_ENV"
+      - run: rustup update stable
+      - run: rustup default stable
+      - run: npm ci
+      - run: npm test
+
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          config=()
+          if [[ "$RELEASE" == "true" ]]; then
+            config=(--config "$TAURI_RELEASE_VERSION_CONFIG")
+          fi
+          npm run tauri build -- --bundles nsis "${config[@]}"
+      - name: Build macOS app
+        if: runner.os == 'macOS' && !inputs.release
+        run: npm run tauri build -- --bundles app
+      - name: Build, sign, and notarize the universal macOS app and DMG
+        if: runner.os == 'macOS' && inputs.release
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          npm run tauri build -- --target universal-apple-darwin --bundles app,dmg \
+            --config "$TAURI_RELEASE_VERSION_CONFIG"
+          bundle=src-tauri/target/universal-apple-darwin/release/bundle
+          app="$bundle/macos/Scripture Explorer.app"
+          lipo "$app/Contents/MacOS/scripture-explorer" -verify_arch arm64 x86_64
+          codesign --verify --deep --strict "$app"
+          xcrun stapler validate "$app"
+
+          images=("$bundle"/dmg/*_universal.dmg)
+          test "${#images[@]}" -eq 1
+          dmg=Scripture-Explorer-macOS-universal.dmg
+          cp "${images[0]}" "$dmg"
+          codesign --verify --strict "$dmg"
+          result=$(xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" \
+            --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait --timeout 20m --output-format json)
+          printf '%s\n' "$result"
+          jq -e '.status == "Accepted"' <<< "$result" >/dev/null
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+          hdiutil verify "$dmg"
+
+      - name: Run native Rust tests
+        run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml
+      - name: Install and launch Scripture Explorer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP 'ScriptureExplorerTest'
+          $installers = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe')
+          if ($installers.Count -ne 1) { throw "Expected one installer, found $($installers.Count)" }
+          $installer = Start-Process $installers[0].FullName -ArgumentList "/S /D=$installDir" -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Installer exited with $($installer.ExitCode)" }
+
+          $app = Start-Process "$installDir/scripture-explorer.exe" -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(60)
+            do {
+              Start-Sleep -Seconds 1
+              $app.Refresh()
+              if ($app.HasExited) { throw "Scripture Explorer exited with $($app.ExitCode)" }
+            } until ($app.MainWindowTitle -eq 'Scripture Explorer' -or (Get-Date) -gt $deadline)
+            if ($app.MainWindowTitle -ne 'Scripture Explorer') { throw 'The main window did not open' }
+            Start-Sleep -Seconds 5
+            $app.Refresh()
+            if ($app.HasExited) { throw "Scripture Explorer exited with $($app.ExitCode)" }
+          } finally {
+            if (-not $app.HasExited) { $app.Kill() }
+          }
+
+      - name: Collect release packages
+        if: inputs.release
+        shell: bash
+        run: |
+          mkdir -p packages
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            assets=(src-tauri/target/release/bundle/nsis/*-setup.exe)
+            test "${#assets[@]}" -eq 1
+            cp "${assets[0]}" packages/Scripture-Explorer-Windows-x64-setup.exe
+          else
+            cp Scripture-Explorer-macOS-universal.dmg packages/
+          fi
+      - name: Upload release package
+        if: inputs.release
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}
+          path: packages/
+          if-no-files-found: error
+          overwrite: true

@@ -43,3 +43,20 @@ cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
 To test a real catalog download into a temporary directory, run `cargo test --manifest-path src-tauri/Cargo.toml downloads_the_published_catalog -- --ignored` with internet access.
+
+## Continuous integration and releases
+
+Pushes to `main` and pull requests build the desktop app and run the frontend and Rust tests on Windows and macOS. Windows also installs the generated setup executable and checks that the app opens. A separate weekly workflow, **Live Bible download check**, runs the real catalog download test.
+
+To publish a release, choose **Run workflow** under **Actions → Publish desktop release**. Select the branch and the version bump (**patch**, **minor**, or **major**). The workflow increments the higher of the latest stable version tag and the version in `src-tauri/tauri.conf.json`. After the builds and tests pass, it tags the selected commit and publishes the Windows x64 installer and a notarized macOS disk image for Intel and Apple silicon. The Windows installer is not code-signed.
+
+Pushing a stable version tag that matches the version in `src-tauri/tauri.conf.json` also starts the workflow.
+
+Releases need the `APPLE_TEAM_ID` repository Actions variable and these repository Actions secrets for macOS signing. The release stops early if any are missing.
+
+| Secret | Value |
+| --- | --- |
+| `APPLE_CERTIFICATE` | Base64-encoded password-protected `.p12` export of the Developer ID Application certificate and private key |
+| `APPLE_CERTIFICATE_PASSWORD` | Password for the `.p12` export |
+| `APPLE_ID` | Apple Account email for the developer team |
+| `APPLE_PASSWORD` | App-specific password for that Apple Account |
