@@ -59,27 +59,24 @@
 }
 
 [data-theme='midnight'] {
-  color-scheme: dark;
-  --canvas: #101724;
-  --paper: #192332;
-  --soft: #141d2a;
-  --field: #202c3d;
-  --control: #222f41;
-  --line: #2e3c4f;
-  --border: #43546b;
-  --ink: #e7eef8;
-  --muted: #a9bacf;
-  --heading: #e0eafb;
-  --action: #c5d8f1;
-  --primary: #b6d0ef;
-  --primary-hover: #cbdff5;
-  --on-primary: #142235;
-  --selection: #2b405b;
-  --accent: #aec8e9;
-  --focus: #9dbbe1;
-  --rule: #7898bc;
-  --danger: #f2a9a8;
-  --danger-line: #815e66;
+  --canvas: #dce4ef;
+  --paper: #f8fbff;
+  --soft: #eaf0f8;
+  --field: #fcfdff;
+  --control: #f2f6fc;
+  --line: #dae3ee;
+  --border: #c9d5e4;
+  --ink: #222d3d;
+  --muted: #52627a;
+  --heading: #203653;
+  --action: #29476d;
+  --primary: #264469;
+  --primary-hover: #385b87;
+  --on-primary: #f8fbff;
+  --selection: #dbe7f6;
+  --accent: #3f6594;
+  --focus: #5b7fac;
+  --rule: #86a5c9;
   --sidebar: #101e34;
   --sidebar-art: url('./assets/themes/midnight.webp');
   --sidebar-position: 63% center;
